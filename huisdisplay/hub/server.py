@@ -89,8 +89,13 @@ def device_from(req: Request) -> Device:
             pass
     says_usb = req.headers.get("X-Power", "usb") == "usb"
     d.power_detail = req.headers.get("X-Power-Detail", "")
-    charger = "chrg=1" in d.power_detail or "full=1" in d.power_detail
-    on_battery = d.drain.update(says_usb, d.battery if "X-Battery" in req.headers else None, charger)
+    pins = power.detail_power(d.power_detail)
+    if pins is not None:  # firmware >= 0.1.7 sends its raw pins: trust those over its own verdict
+        on_battery = not pins
+        d.drain.update(False, None, False)
+    else:
+        charger = "chrg=1" in d.power_detail
+        on_battery = d.drain.update(says_usb, d.battery if "X-Battery" in req.headers else None, charger)
     if on_battery and says_usb and not d.force_battery:
         log.warning("display %s says USB but its battery drains (%s): treating it as battery", d.id, d.power_detail)
         perf.note("power", f"zegt USB maar accu loopt leeg ({d.power_detail or 'oude firmware'})")

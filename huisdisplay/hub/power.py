@@ -75,6 +75,29 @@ def battery_wait(t: dt.datetime, raining: bool = False) -> int:
     return max(60, secs)
 
 
+def parse_detail(detail: str) -> dict:
+    """'chrg=0 full=1 host=0 mv=3825' -> {'chrg': 0, 'full': 1, 'host': 0, 'mv': 3825}."""
+    out = {}
+    for part in detail.split():
+        k, _, v = part.partition("=")
+        if v.lstrip("-").isdigit():
+            out[k] = int(v)
+    return out
+
+
+def detail_power(detail: str) -> bool | None:
+    """External power according to the raw pins (firmware >= 0.1.7), or None if unknown.
+
+    The FULL pin reads 'complete' on battery too (seen at 3.8 V, 66 %, unplugged), so it
+    only counts when the cell is really full (>= 4.1 V)."""
+    d = parse_detail(detail)
+    if "host" not in d:
+        return None
+    if d.get("chrg") or d.get("host"):
+        return True
+    return bool(d.get("full")) and d.get("mv", 0) >= 4100
+
+
 class DrainGuard:
     """Notices 'USB' reports while the battery is clearly draining."""
 

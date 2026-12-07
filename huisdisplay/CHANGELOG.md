@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1 (firmware 0.1.8)
+- Fix: the display still stayed awake on battery after 0.9.0. Its "charge complete" pin also reads
+  active without a charger, so it kept claiming USB. That pin now only counts at a full cell (>= 4.1 V),
+  and the hub decides from the raw pins (firmware >= 0.1.7) instead of the display's own verdict.
+
 ## 0.9.0 (firmware 0.1.7)
 - Battery lasts weeks instead of ~1.5 days. The display could think it was on USB after being unplugged
   from a computer, so it never slept; firmware 0.1.7 checks the USB host properly, and the hub tells a
