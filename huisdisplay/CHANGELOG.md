@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 (firmware 0.1.7)
+- Battery lasts weeks instead of ~1.5 days. The display could think it was on USB after being unplugged
+  from a computer, so it never slept; firmware 0.1.7 checks the USB host properly, and the hub tells a
+  display to sleep when its battery drains while it claims USB.
+- Smart wake schedule on battery: every 30 min (on the clock), every 5 min around your trains on weekdays,
+  every 15 min when rain is coming, asleep 22:00-06:00. New options `battery_interval`, `battery_train_interval`.
+- On battery a timed wake goes straight back to sleep (no 30 s idle, no extra downloads), wifi reconnects
+  without scanning, and the display returns to 'Nu' after 10 minutes without a button.
+- Removed the news page and podcasts (options `news_feed`, `podcasts`).
+
 ## 0.8.1
 - The hub no longer freezes for seconds: heavy libraries load at startup (the first voice question after a
   restart used to block everything for ~6 s), the calendar is parsed in a worker thread.

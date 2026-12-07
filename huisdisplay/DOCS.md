@@ -26,9 +26,9 @@ Leave a setting empty to switch that part off.
 | `announce_delays`, `announcer_voice`, `announce_min_delay` | Weekday mornings: a jingle and an announcement when a train within 45 minutes is late (from `announce_min_delay` minutes) or cancelled. Put your own jingle at `/share/huisdisplay/jingle.wav` (16-bit WAV) |
 | `announce_trains` | Only these departures, e.g. `07:58, 08:28, 08:58, 09:28` (empty: every train 06:00-10:00) |
 | `announce_lead`, `announce_interval` | Start watching this many minutes before each train; check NS every n minutes |
-| `podcasts` | `Name|feed-url`, comma separated: newest episodes on the news page |
+| `battery_interval` | Minutes between wakes on battery (default 30). Night 22:00-06:00 the display sleeps through |
+| `battery_train_interval` | Minutes between wakes around your trains (`announce_trains`) on weekdays (default 5) |
 | `stocks` | `Name|Yahoo-symbol`, comma separated, max 8 shown: the Beurs page (e.g. `Tesla|TSLA, ASML|ASML.AS, All-World|VWRL.AS`). Prices ~15 min delayed |
-| `news_feed` | RSS feed for the headlines (default: NOS) |
 | `countdowns` | `emoji Name|MM-DD|days`, comma separated: e.g. `🎁 Pakjesavond|12-05|21` |
 
 The rain radar uses the home location from Home Assistant.

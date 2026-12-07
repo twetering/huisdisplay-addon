@@ -382,57 +382,6 @@ async def calendar(days: int = 7) -> list[dict]:
     return [e for e in events if e["start"] < until]
 
 
-# ------------------------------------------------------------------ News, podcasts (RSS)
-def _rss_items(xml: str) -> list[dict]:
-    import email.utils
-    import html as htmlmod
-    import re
-    import xml.etree.ElementTree as ET
-    root = ET.fromstring(xml)
-    out = []
-    for it in root.iter("item"):
-        def t(tag):
-            e = it.find(tag)
-            return (e.text or "").strip() if e is not None and e.text else ""
-        desc = re.sub(r"<[^>]+>", " ", htmlmod.unescape(t("description")))
-        try:
-            when = email.utils.parsedate_to_datetime(t("pubDate")).astimezone(TZ)
-        except Exception:
-            when = None
-        out.append({"title": htmlmod.unescape(t("title")), "summary": " ".join(desc.split()), "when": when})
-    return out
-
-
-async def news() -> list[dict]:
-    """Top headlines from the NOS (most recent first)."""
-    async def f():
-        r = await _client.get(settings.news_feed)
-        r.raise_for_status()
-        return (await asyncio.to_thread(_rss_items, r.text))[:10]  # big XML: parse off the event loop
-    return await cached("news", 900, f) or []
-
-
-async def podcasts() -> list[dict]:
-    """Latest episode per configured podcast: [{show, title, when}] newest first."""
-    feeds = [p.split("|", 1) for p in settings.podcasts.split(",") if "|" in p]
-    if not feeds:
-        return []
-
-    async def f():
-        out = []
-        for show, url in feeds:
-            try:
-                r = await _client.get(url.strip(), follow_redirects=True)
-                r.raise_for_status()
-                items = await asyncio.to_thread(_rss_items, r.text)
-                if items:
-                    out.append({"show": show.strip(), **items[0]})
-            except Exception as e:
-                log.warning("podcast %s: %s", show, e)
-        return sorted(out, key=lambda e: e["when"] or real_now() - dt.timedelta(days=999), reverse=True)
-    return await cached("podcasts", 3600, f) or []
-
-
 # ------------------------------------------------------------------ Stock prices
 def stock_list() -> list[tuple[str, str]]:
     """Configured stocks as (name, Yahoo symbol); a bare symbol is its own name."""
@@ -510,7 +459,7 @@ async def warm(mode: str) -> None:
     stale (and then in the background), so pages always find data ready."""
     from . import art, fun, strava
     jobs = [ha_states(), reminders(), shopping(), ha_forecast("hourly"), ha_forecast("daily"), rain(),
-            waste(), calendar(), news(), podcasts(), pokemon_of_the_day(), art.today(real_now().date())]
+            waste(), calendar(), pokemon_of_the_day(), art.today(real_now().date())]
     if stock_list():
         jobs.append(stocks())
     if strava.connected():

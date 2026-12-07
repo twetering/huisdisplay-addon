@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse
 
-from . import audio, chime, dinner, pages, perf, sources, strava
+from . import audio, chime, dinner, pages, perf, power, sources, strava
 from .card import paginate, render_card
 
 # Heavy imports happen here, before the server accepts requests: imported lazily they
@@ -69,6 +69,10 @@ class Device:
     history: list = field(default_factory=list)  # recent assistant turns for follow-up questions
     missed: int = 0                           # button presses the display had to merge (from X-Timing)
     heap_kb: int = 0                          # free heap on the display (from X-Timing)
+    power_detail: str = ""                    # charger pins, USB host, battery mV (firmware >= 0.1.7)
+    drain: power.DrainGuard = field(default_factory=power.DrainGuard)
+    force_battery: bool = False               # says USB, but the battery drains: tell it to sleep
+    last_nav: float = 0                       # last button press (battery: back to 'Nu' after a while)
 
 
 devices: dict[str, Device] = {}
@@ -83,7 +87,15 @@ def device_from(req: Request) -> Device:
             d.battery = int(b.split(",")[0])
         except ValueError:
             pass
-    d.usb = req.headers.get("X-Power", "usb") == "usb"
+    says_usb = req.headers.get("X-Power", "usb") == "usb"
+    d.power_detail = req.headers.get("X-Power-Detail", "")
+    charger = "chrg=1" in d.power_detail or "full=1" in d.power_detail
+    on_battery = d.drain.update(says_usb, d.battery if "X-Battery" in req.headers else None, charger)
+    if on_battery and says_usb and not d.force_battery:
+        log.warning("display %s says USB but its battery drains (%s): treating it as battery", d.id, d.power_detail)
+        perf.note("power", f"zegt USB maar accu loopt leeg ({d.power_detail or 'oude firmware'})")
+    d.force_battery = on_battery and says_usb
+    d.usb = not on_battery
     d.fw = req.headers.get("X-Fw", d.fw)
     d.last_seen = time.time()
     if (tm := req.headers.get("X-Timing")):
@@ -140,7 +152,8 @@ async def _publish_to_ha():
         "sensor.huisdisplay_last_seen": (seen, {"device_class": "timestamp", "friendly_name": "Huisdisplay laatst gezien"}),
         "sensor.huisdisplay_page": (d.page, {"friendly_name": "Huisdisplay pagina", "icon": "mdi:tablet"}),
         "sensor.huisdisplay_firmware": (d.fw or "unknown", {"friendly_name": "Huisdisplay firmware", "icon": "mdi:chip",
-                                                             "power": "usb" if d.usb else "accu"}),
+                                                             "power": "usb" if d.usb else "accu",
+                                                             "power_detail": d.power_detail}),
         "sensor.huisdisplay_render": _perf_entity(),
     }
     for eid, (state, attrs) in ents.items():
@@ -393,17 +406,22 @@ async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1)
         d.page = page if page in pages.PAGES else d.page
     if d.page == "answer" and d.card and time.time() > d.card_until:
         d.page, d.card = "home", None
+    real = d.id not in ("preview", "test")
+    if nav:
+        d.last_nav = time.time()
+    elif not d.usb and d.page not in ("answer", "home") and time.time() - d.last_nav > power.HOME_AFTER_S:
+        d.page = "home"  # battery, nobody pressed a button for a while: show what matters now
     if nav:
         for _ in range(max(1, min(n, 12)) if nav in ("next", "prev") else 1):
             navigate(d, nav)  # several presses while the display was busy arrive as one request
-    real = d.id not in ("preview", "test")
     c, n = await render_for(d, d.page)
     if nav == "ok" and d.page != "answer":
         n = 4  # OK = refresh: data comes in the background, look again shortly
     elif real and d.usb:
         n = min(n, 10)  # check often on USB: intercom messages arrive within seconds (unchanged = 304)
-    if not d.usb and not nav and (night := chime.night_wait(sources.now())):
-        n = night  # on battery: sleep through the night, the morning page will be fresh
+    elif not d.usb:  # battery: wake only when there is something worth showing (power.py)
+        wait = power.battery_wait(sources.now(), pages.raining_soon())
+        n = min(n, wait) if d.page == "answer" else wait
     extra = {}
     if real and (ch := await chime.decide(d)):
         extra["X-Chime"] = ch
@@ -411,8 +429,10 @@ async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1)
     if real and d.pending_audio:
         sound, d.pending_audio = d.pending_audio, None
         extra["X-Audio-Bytes"] = str(len(sound))
-    return frame_response(c, n, d, d.page, None if (nav or extra) else req.headers.get("If-None-Match"),
-                          extra=sound, extra_headers=extra or None)
+    inm = None if (nav or extra) else req.headers.get("If-None-Match")
+    if d.force_battery:
+        extra["X-Power-Mode"] = "battery"
+    return frame_response(c, n, d, d.page, inm, extra=sound, extra_headers=extra or None)
 
 
 @app.post("/api/voice")

@@ -22,7 +22,7 @@ COND_NL = {
 }
 
 ROTATION = ["home", "weer", "trein", "agenda", "huis", "afval"]  # every rotating page (order varies, see rotation())
-TITLES = {"beurs": "Beurs", "schaak": "Schaak", "nieuws": "Nieuws", "kunst": "Kunst", "pokemon": "Pokémon", "sport": "Sport", "home": "Nu", "weer": "Weer", "trein": "Trein", "agenda": "Agenda", "huis": "Huis",
+TITLES = {"beurs": "Beurs", "schaak": "Schaak", "kunst": "Kunst", "pokemon": "Pokémon", "sport": "Sport", "home": "Nu", "weer": "Weer", "trein": "Trein", "agenda": "Agenda", "huis": "Huis",
           "afval": "Afval", "answer": "Antwoord", "recept": "Recept"}
 
 
@@ -81,7 +81,7 @@ def rotation() -> list[str]:
     """Page order for the side buttons; depends on time of day and rain."""
     order = modes.rotation(current_mode(), src.now(), raining_soon())
     if src.stock_list():
-        order.insert(order.index("nieuws") + 1, "beurs")
+        order.insert(order.index("agenda") + 1, "beurs")
     if strava.connected():
         order.insert(order.index("trein") if order[-1] == "trein" else len(order), "sport")
     return order
@@ -816,44 +816,6 @@ TYPE_NL = {"normal": "normaal", "fire": "vuur", "water": "water", "grass": "gras
            "fairy": "fee"}
 
 
-async def page_nieuws(ctx: Ctx):
-    c = Canvas()
-    header(c, ctx, "Nieuws")
-    items, pods = await asyncio.gather(src.news(), src.podcasts())
-    y = 40
-    c.text((14, y), "NOS · BELANGRIJKSTE BERICHTEN", LABEL())
-    y += 17
-    for k, it in enumerate(items[:3]):
-        for ln in c.wrap(it["title"], font(15, "sans", "Bold"), 372, 2):
-            c.text((14, y), ln, font(15, "sans", "Bold"))
-            y += 18
-        if it["summary"] and k == 0:  # the lead gets a line of context
-            c.text((14, y), c.fit(it["summary"], font(12, "sans", "Regular"), 372), font(12, "sans", "Regular"))
-            y += 17
-        y += 5
-    if pods and y < 222:
-        c.line(14, y, 386, y)
-        y += 8
-        c.text((14, y), "🎧  NIEUWSTE AFLEVERINGEN", LABEL())
-        y += 17
-        n = src.now()
-        for p in pods:
-            if y > 268:
-                break
-            new = p["when"] and (n - p["when"]).days < 3
-            show = p["show"] + (" •" if new else "")
-            sw = c.width(show, font(13, "sans", "Bold"))
-            c.text((14, y), show, font(13, "sans", "Bold"))
-            when = day_label(p["when"].date())[:9] if p["when"] else ""
-            ww = c.width(when, font(11, "sans", "Regular")) + 10 if when else 0
-            c.text((22 + sw, y), c.fit(p["title"], font(13, "sans", "Regular"), 372 - 8 - sw - ww), font(13, "sans", "Regular"))
-            if when:
-                c.text((386, y + 1), when, font(11, "sans", "Regular"), anchor="ra")
-            y += 19
-    page_dots(c, ctx.page)
-    return c, max(ctx.interval, 600)
-
-
 async def page_kunst(ctx: Ctx):
     from . import art
     c = Canvas()
@@ -1036,6 +998,6 @@ async def page_message(ctx: Ctx, title: str, body: str):
 
 PAGES = {
     "home": page_home, "weer": page_weer, "trein": page_trein, "agenda": page_agenda,
-    "huis": page_huis, "afval": page_afval, "sport": page_sport, "nieuws": page_nieuws, "kunst": page_kunst,
+    "huis": page_huis, "afval": page_afval, "sport": page_sport, "kunst": page_kunst,
     "pokemon": page_pokemon, "schaak": page_schaak, "beurs": page_beurs, "listening": page_listening, "thinking": page_thinking,
 }

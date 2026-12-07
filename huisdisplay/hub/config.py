@@ -63,8 +63,8 @@ class Settings:
     quiet_end: str = field(default_factory=lambda: opt("QUIET_END", "07:00"))      # .. until
     speak_answers: bool = field(default_factory=lambda: opt("SPEAK_ANSWERS", "true").lower() in ("1", "true", "yes", "ja"))
     tts_voice: str = field(default_factory=lambda: opt("TTS_VOICE", "XrExE9yKIg1WjnnlVkGX"))  # ElevenLabs voice id
-    news_feed: str = field(default_factory=lambda: opt("NEWS_FEED", "https://feeds.nos.nl/nosnieuwsalgemeen"))
-    podcasts: str = field(default_factory=lambda: opt("PODCASTS"))  # "Name|feed-url, ..."
+    battery_interval: int = field(default_factory=lambda: int(opt("BATTERY_INTERVAL", "30")))  # min between wakes on battery
+    battery_train_interval: int = field(default_factory=lambda: int(opt("BATTERY_TRAIN_INTERVAL", "5")))  # .. around your trains
     stocks: str = field(default_factory=lambda: opt("STOCKS"))  # "Tesla|TSLA, ASML|ASML.AS, ..." (Yahoo symbols)
     announce_delays: bool = field(default_factory=lambda: opt("ANNOUNCE_DELAYS", "true").lower() in ("1", "true", "yes", "ja"))
     announcer_voice: str = field(default_factory=lambda: opt("ANNOUNCER_VOICE", "onwK4e9ZLuTAKqWW03F9"))  # Daniel, steady broadcaster

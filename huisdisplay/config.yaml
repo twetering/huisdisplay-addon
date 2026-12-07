@@ -1,5 +1,5 @@
 name: Huisdisplay
-version: "0.8.1"
+version: "0.9.0"
 slug: huisdisplay
 description: Hub for the Huisdisplay e-paper screen (pages, rain, trains, calendar, voice with Claude)
 url: https://github.com/twetering/huisdisplay-addon
@@ -56,9 +56,9 @@ options:
   announce_interval: 1
   announcer_stability: 0.2
   announcer_similarity: 0.95
-  podcasts: ""
   stocks: ""
-  news_feed: https://feeds.nos.nl/nosnieuwsalgemeen
+  battery_interval: 30
+  battery_train_interval: 5
   countdowns: "🎁 Pakjesavond|12-05|21, 🎄 Kerst|12-25|19"
 schema:
   anthropic_api_key: password?
@@ -90,9 +90,9 @@ schema:
   tts_voice: str
   announce_delays: bool
   announcer_voice: str
-  podcasts: str?
   stocks: str?
-  news_feed: url
+  battery_interval: int(10,180)
+  battery_train_interval: int(2,30)
   announce_min_delay: int(0,30)
   announcer_stability: float(0,1)
   announcer_similarity: float(0,1)

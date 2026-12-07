@@ -38,15 +38,15 @@ def mode_at(t: dt.datetime) -> str:
 
 def rotation(mode: str, t: dt.datetime, raining: bool = False) -> list[str]:
     if mode == "ochtend" and is_workday(t.date()):
-        order = ["home", "trein", "nieuws", "agenda", "weer", "afval", "huis", "pokemon"]
+        order = ["home", "trein", "agenda", "weer", "afval", "huis", "pokemon"]
     elif mode == "ochtend":
-        order = ["home", "nieuws", "agenda", "weer", "schaak", "pokemon", "kunst", "huis", "afval", "trein"]
+        order = ["home", "agenda", "weer", "schaak", "pokemon", "kunst", "huis", "afval", "trein"]
     elif mode == "dag":
-        order = ["home", "agenda", "nieuws", "weer", "kunst", "pokemon", "schaak", "huis", "afval", "trein"]
+        order = ["home", "agenda", "weer", "kunst", "pokemon", "schaak", "huis", "afval", "trein"]
     elif mode == "koken":
-        order = ["home", "agenda", "pokemon", "schaak", "huis", "weer", "kunst", "afval", "nieuws", "trein"]
+        order = ["home", "agenda", "pokemon", "schaak", "huis", "weer", "kunst", "afval", "trein"]
     else:
-        order = ["home", "agenda", "afval", "huis", "schaak", "kunst", "weer", "pokemon", "nieuws", "trein"]
+        order = ["home", "agenda", "afval", "huis", "schaak", "kunst", "weer", "pokemon", "trein"]
     if raining:
         order.remove("weer")
         order.insert(1, "weer")
