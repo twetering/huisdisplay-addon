@@ -29,7 +29,8 @@ def _bell(freq: float, secs: float, amp: float = 0.32) -> np.ndarray:
     return wave * env * amp
 
 
-JINGLE_PATHS = [Path("/share/huisdisplay/jingle.wav"), settings.data_dir / "jingle.wav"]
+JINGLE_PATHS = [settings.data_dir / "sounds" / "gong.wav", Path("/share/huisdisplay/sounds/gong.wav"),
+                Path("/share/huisdisplay/jingle.wav"), settings.data_dir / "jingle.wav"]
 
 
 def _load_wav(path: Path) -> bytes | None:
@@ -65,11 +66,25 @@ def station_gong() -> bytes:
     return (np.clip(sig, -1, 1) * 32767).astype("<i2").tobytes()
 
 
-async def tts(text: str, voice: str | None = None, max_chars: int = 400, settings_: dict | None = None) -> bytes | None:
+TTS_CACHE = settings.data_dir / "tts_cache"
+
+
+async def tts(text: str, voice: str | None = None, max_chars: int = 400, settings_: dict | None = None,
+              cache: bool = False) -> bytes | None:
+    """ElevenLabs speech as 16 kHz PCM. With cache=True the same text+voice is only bought once
+    (moments that sound the same every day)."""
     if not (settings.elevenlabs_api_key and text):
         return None
     from .nlnum import spell
     text = spell(text)  # TTS voices stumble over digits: "8:28" -> "acht uur achtentwintig"
+    f = None
+    if cache:
+        import hashlib
+        import json as _json
+        key = hashlib.sha1(_json.dumps([text[:max_chars], voice, settings_], sort_keys=True).encode()).hexdigest()
+        f = TTS_CACHE / f"{key}.pcm"
+        if f.exists():
+            return f.read_bytes()
     try:
         r = await src._client.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice or settings.tts_voice}",
@@ -77,6 +92,12 @@ async def tts(text: str, voice: str | None = None, max_chars: int = 400, setting
             json={"text": text[:max_chars], "model_id": "eleven_flash_v2_5", "language_code": "nl",
                   **({"voice_settings": settings_} if settings_ else {})}, timeout=20)
         r.raise_for_status()
+        if f is not None:
+            TTS_CACHE.mkdir(parents=True, exist_ok=True)
+            old = sorted(TTS_CACHE.glob("*.pcm"), key=lambda p: p.stat().st_mtime)
+            for o in old[:-200]:  # keep the cache small
+                o.unlink(missing_ok=True)
+            f.write_bytes(r.content)
         return r.content
     except Exception as e:
         log.warning("TTS failed: %s", e)
@@ -178,3 +199,17 @@ async def demo_announcement() -> tuple[bytes, dict]:
     card = {"kicker": "Omroep · voorbeeld", "title": "07:41 heeft +4 min", "sticker": "🚆",
             "blocks": [{"type": "text", "text": text}], "keep_seconds": 120}
     return station_gong() + (speech or b""), card
+
+
+async def voices() -> list[dict]:
+    """Your ElevenLabs voices (id, name), for the settings screen."""
+    async def f():
+        r = await src._client.get("https://api.elevenlabs.io/v2/voices", params={"page_size": 100},
+                                  headers={"xi-api-key": settings.elevenlabs_api_key})
+        r.raise_for_status()
+        return sorted(({"id": v["voice_id"], "name": v["name"].split(" - ")[0], "own": v.get("category") != "premade"}
+                       for v in r.json().get("voices", [])), key=lambda v: (not v["own"], v["name"].lower()))
+    if not settings.elevenlabs_api_key:
+        return []
+    return await src.cached("elevenlabs:voices", 3600, f) or []
+

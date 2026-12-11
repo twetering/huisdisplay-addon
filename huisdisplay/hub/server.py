@@ -316,6 +316,119 @@ async def api_jingle(req: Request):
     return {"ok": True, "jingle": "eigen"}
 
 
+@app.get("/momenten")
+async def momenten_page(req: Request):
+    if not trusted(req):
+        return forbidden()
+    from . import moments_page
+    return HTMLResponse(moments_page.html())
+
+
+@app.get("/api/moments")
+async def api_moments(req: Request):
+    if not trusted(req):
+        return forbidden()
+    c = moments.conf()
+    try:
+        voices = await audio.voices()
+    except Exception:
+        voices = []
+    names = {v["id"]: v["name"] for v in voices}
+    roles = [{"id": k, "label": f"{label}: {names.get(getattr(settings, attr), getattr(settings, attr))}"}
+             for k, (label, attr) in moments.ROLES.items()]
+    spec = {n: {"title": sp["title"], "emoji": sp["emoji"], "event": sp.get("event", False),
+                "texts": sp["texts"], "tunes": sp["tunes"]} for n, sp in moments.SPEC.items()}
+    return {"conf": c, "spec": spec, "roles": roles, "voices": voices, "sounds": sounds.available()}
+
+
+@app.post("/api/moments")
+async def api_moments_save(req: Request, body: dict):
+    if not trusted(req):
+        return forbidden()
+    return {"ok": True, "conf": moments.save_conf(body)}
+
+
+@app.post("/api/moments/preview")
+async def api_moments_preview(req: Request, body: dict):
+    """Build a moment with the (unsaved) settings and return it as WAV, for the browser."""
+    if not trusted(req):
+        return forbidden()
+    import urllib.parse
+    name = str(body.get("name", ""))
+    if name not in moments.SPEC:
+        return Response("Onbekend moment", status_code=400)
+    res = await moments.build(name, moments.validate(body.get("conf") or {}), demo=True)
+    if not res:
+        return Response("Niets te melden (bijv. geen koersen ingesteld).", status_code=404)
+    card = res[1]
+    text = next((b["text"] for b in card.get("blocks", []) if b.get("type") == "text"), card.get("title", ""))
+    return Response(sounds.to_wav(res[0]), media_type="audio/wav",
+                    headers={"X-Text": urllib.parse.quote(text), "Cache-Control": "no-store"})
+
+
+@app.post("/api/moments/play")
+async def api_moments_play(req: Request, body: dict):
+    """Send a moment (with the settings on screen) to the displays now."""
+    if not trusted(req):
+        return forbidden()
+    name = str(body.get("name", ""))
+    if name not in moments.SPEC:
+        return Response("Onbekend moment", status_code=400)
+    pkg = await moments.play_now(name, moments.validate(body["conf"]) if body.get("conf") else None)
+    if not pkg:
+        return Response("Niets te melden (bijv. geen koersen ingesteld).", status_code=404)
+    return {"ok": True, "seconds": round(len(pkg.pcm) / 32000, 1)}
+
+
+@app.get("/api/sounds/{name}.wav")
+async def api_sound_get(req: Request, name: str, v: int = 0):
+    if not trusted(req):
+        return forbidden()
+    x = sounds.get(name, v)
+    if not len(x):
+        return Response(status_code=404)
+    return Response(sounds.to_wav(x), media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/sounds/{name}")
+async def api_sound_put(req: Request, name: str, variant: int = 0):
+    """Store a sound (16-bit WAV, converted by the settings screen). variant=1 adds name-2.wav, ..."""
+    if not trusted(req):
+        return forbidden()
+    if not sounds.SAFE.match(name):
+        return Response("Naam: alleen kleine letters, cijfers en _", status_code=400)
+    data = await req.body()
+    if len(data) > 3_000_000 or data[:4] != b"RIFF":
+        return Response("Alleen WAV tot 3 MB", status_code=400)
+    d = settings.data_dir / "sounds"
+    d.mkdir(parents=True, exist_ok=True)
+    target = d / f"{name}.wav"
+    if variant and target.exists():
+        i = 2
+        while (d / f"{name}-{i}.wav").exists():
+            i += 1
+        target = d / f"{name}-{i}.wav"
+    tmp = d / "upload.tmp"
+    tmp.write_bytes(data)
+    if not audio._load_wav(tmp):
+        tmp.unlink()
+        return Response("Dit WAV-bestand kan ik niet lezen (16-bit PCM nodig)", status_code=400)
+    tmp.replace(target)
+    return {"ok": True, "file": target.name}
+
+
+@app.delete("/api/sounds/{name}")
+async def api_sound_delete(req: Request, name: str):
+    if not trusted(req):
+        return forbidden()
+    if not sounds.SAFE.match(name):
+        return Response(status_code=400)
+    d = settings.data_dir / "sounds"
+    for f in list(d.glob(f"{name}.wav")) + list(d.glob(f"{name}-*.wav")):
+        f.unlink()
+    return {"ok": True}
+
+
 @app.post("/api/say")
 async def api_say(req: Request, body: dict):
     if not trusted(req):
@@ -680,32 +793,13 @@ figcaption{{font-size:12px;color:var(--muted);margin-top:4px}}.cols{{display:gri
 
 INTERCOM_CHIPS = ("Het eten is klaar!", "Bedtijd, Thomas!", "Kom je even naar beneden?", "Tanden poetsen!")
 def moments_html() -> str:
-    """Panel: every audio moment with a play button, and the sounds you can replace."""
+    """Panel: the audio moments at a glance, with a link to their settings screen."""
     rows = "".join(
-        f"<tr><td>{m['emoji']} {html.escape(m['title'])}</td><td class=muted>{html.escape(m['when'])}</td>"
-        f"<td><button class=chip data-moment='{m['name']}'>▶︎ Speel af</button></td></tr>" for m in moments.describe())
-    custom = sounds.custom_names()
-    opts = "".join(f"<option value='{n}'>{n}: {html.escape(w)}{' (eigen)' if n in custom else ''}</option>"
-                   for n, w in sounds.NAMES.items())
+        f"<tr><td>{m['emoji']} {html.escape(m['title'])}</td><td class=muted>{html.escape(m['when'])}</td></tr>"
+        for m in moments.describe())
     return f"""<h2>Momenten</h2><div class=panel style='padding:14px'><table>{rows}</table>
-<p class=muted style='margin:10px 0 6px'>Aanzetten en tijden: optie <code>moments</code> in de add-on-configuratie.
-Een eigen geluid (16-bit WAV) vervangt het standaarddeuntje:</p>
-<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'><select id=snd_name>{opts}</select>
-<label class=chip style='cursor:pointer'>🎵 Kies WAV<input id=snd_file type=file accept='.wav,audio/wav' hidden></label>
-<button class=chip id=snd_reset>Standaard terug</button></div>
-<div id=mom_msg class=muted style='margin-top:8px;min-height:1.2em'></div></div>
-<script>
-const momMsg = t => document.getElementById('mom_msg').textContent = t;
-document.querySelectorAll('button[data-moment]').forEach(b => b.addEventListener('click', async () => {{
-  momMsg('Maken… (tekst en stem, een paar seconden)');
-  const r = await fetch('api/say', {{method:'POST', headers:{{'content-type':'application/json'}}, body: JSON.stringify({{moment: b.dataset.moment}})}});
-  const j = r.ok ? await r.json() : {{}};
-  momMsg(r.ok && j.devices ? 'Klaar. Op USB hoor je het binnen 10 seconden.' : 'Niets te melden (bijv. geen afval morgen of geen koersen).'); }}));
-const upSnd = async body => {{ const n = document.getElementById('snd_name').value;
-  const r = await fetch('api/jingle?name=' + n, {{method:'POST', body}}); momMsg(r.ok ? 'Opgeslagen: ' + n : await r.text()); }};
-document.getElementById('snd_file').addEventListener('change', e => e.target.files[0] && upSnd(e.target.files[0]));
-document.getElementById('snd_reset').addEventListener('click', () => upSnd(''));
-</script>"""
+<p style='margin:12px 0 0'><a href='momenten' style='display:inline-block;padding:8px 16px;border-radius:8px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600'>Momenten instellen →</a>
+<span class=muted style='margin-left:10px'>tijden, stemmen, teksten, prompts en geluiden</span></p></div>"""
 
 
 INTERCOM_HTML = ("""<h2>Intercom</h2><div class=panel style='padding:14px'>

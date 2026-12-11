@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+- Settings screen for the moments (panel → **Momenten instellen**): per moment on/off, time, days, voice,
+  tune(s), volume, hall reverb, and the text or the instruction to Claude. **Luister hier** plays a moment
+  in your browser; **Op het display** sends it to the display. Saved in /data/moments.json; the option
+  `moments` only seeds the first configuration.
+- The kids' moments are now one short line in the announcer's voice with some hall ("Thoooomas...
+  filmpjestijd!"). Speech that is the same every day is cached, so it costs nothing after the first time.
+- Upload any audio file (mp3, wav, m4a) as a tune: the browser trims, fades and converts it. Several files
+  per sound ("als variant") rotate per day. New sounds can get their own name and be picked for any moment.
+- Shower announcements at most once a day. The waste moment is gone.
+- Football: tunes for goal, goal against and full time, a crowd bed under the reporter.
+- Every moment is capped (default 20 s, with a fade) to keep the house quiet.
+
 ## 0.10.0
 - Audio moments: small radio items with a fixed tune of their own, at set times or when something happens.
   Turn them on with the new option `moments`, e.g.

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,30 +23,47 @@ from .config import settings
 log = logging.getLogger("hub.sounds")
 RATE = 16000
 
-NAMES = {  # name -> what it is for (shown in the panel)
-    "ochtend": "ochtendbericht", "ster": "schoenen aan (power-up)", "tv": "filmpjestijd",
-    "uit": "schermtijd voorbij", "speeldoos": "bedtijd", "regen": "bui op komst",
-    "sport": "Langs de lijn-tune", "goal": "doelpunt", "fluit": "eindsignaal",
+NAMES = {  # built-in slots -> what they are for (shown in the settings screen)
+    "ochtend": "ochtendbericht", "ster": "naar school", "tv": "filmpjestijd", "uit": "schermtijd voorbij",
+    "speeldoos": "bedtijd (onder de stem)", "gong": "omroep-gong (eten)", "regen": "bui op komst",
+    "sport": "Langs de lijn-tune", "goal": "doelpunt", "fluitconcert": "tegendoelpunt", "fluit": "eindsignaal",
     "publiek": "publiek (onder de verslaggever)", "flits": "flits-tune (beurs)",
-    "motor": "motor/heli (onder de flits)",
+    "motor": "motor/heli (onder de flits)", "flits_uit": "flits-afsluiter",
 }
+SAFE = re.compile(r"^[a-z0-9_]{1,24}$")
 
 
 def sound_dirs() -> list[Path]:
-    return [Path("/share/huisdisplay/sounds"), settings.data_dir / "sounds"]
+    return [settings.data_dir / "sounds", Path("/share/huisdisplay/sounds")]
 
 
-def _custom(name: str) -> np.ndarray | None:
-    from .audio import _load_wav
+def _files(name: str) -> list[Path]:
+    """Your WAVs for a slot: name.wav plus variants name-2.wav, name-3.wav ..."""
+    out = []
     for d in sound_dirs():
-        f = d / f"{name}.wav"
-        if f.exists() and (b := _load_wav(f)):
-            return np.frombuffer(b, "<i2").astype(np.float32) / 32768
-    return None
+        if d.exists():
+            out += sorted(f for f in d.glob(f"{name}*.wav") if f.stem == name or re.fullmatch(rf"{name}-\d+", f.stem))
+    return out
+
+
+@lru_cache(maxsize=64)
+def _load(path: str, mtime: float) -> np.ndarray | None:
+    from .audio import _load_wav
+    b = _load_wav(Path(path))
+    return np.frombuffer(b, "<i2").astype(np.float32) / 32768 if b else None
 
 
 def custom_names() -> set[str]:
-    return {n for n in NAMES for d in sound_dirs() if (d / f"{n}.wav").exists()}
+    return {f.stem.split("-")[0] for d in sound_dirs() if d.exists() for f in d.glob("*.wav")}
+
+
+def available() -> dict[str, dict]:
+    """Every slot: built-in or your own, with how many variants you uploaded."""
+    out = {n: {"desc": w, "builtin": True, "files": []} for n, w in NAMES.items()}
+    for n in sorted(custom_names()):
+        out.setdefault(n, {"desc": "eigen geluid", "builtin": False, "files": []})
+        out[n]["files"] = [f.name for f in _files(n)]
+    return out
 
 
 # ------------------------------------------------------------------ synth building blocks
@@ -227,9 +245,23 @@ def _motor(secs: float = 8.0) -> np.ndarray:
     return _lowpass(w.astype(np.float32), 0.08) * 2.5 + _lowpass(_noise(secs, 9), 0.05) * 0.2
 
 
+def _fluitconcert() -> np.ndarray:
+    """A whistling crowd: many detuned whistles over the murmur."""
+    rng = np.random.default_rng(13)
+    secs = 2.4
+    t = _t(secs)
+    w = sum(np.sin(2 * math.pi * np.cumsum(rng.uniform(1800, 3200) + 200 * np.sin(2 * math.pi * rng.uniform(3, 9) * t)) / RATE)
+            * rng.uniform(0.02, 0.06) for _ in range(9))
+    return _mix(w * np.sin(np.linspace(0, math.pi, len(t))), _publiek(secs))
+
+
+def _flits_uit() -> np.ndarray:
+    return _seq([(81, 0.5), (77, 0.5), (74, 2)], 0.12, kind="square", amp=0.15, duty=0.3, decay=2.5)
+
+
 _DEFAULTS = {"ochtend": _ochtend, "ster": _ster, "tv": _tv, "uit": _uit, "speeldoos": _speeldoos,
              "regen": _regen, "sport": _sport, "goal": _goal, "fluit": _fluit, "publiek": _publiek,
-             "flits": _flits, "motor": _motor}
+             "flits": _flits, "motor": _motor, "fluitconcert": _fluitconcert, "flits_uit": _flits_uit}
 
 
 @lru_cache(maxsize=32)
@@ -239,10 +271,41 @@ def _default(name: str) -> np.ndarray:
     return (x / peak * 0.7).astype(np.float32)
 
 
-def get(name: str) -> np.ndarray:
-    """Your own WAV if you uploaded one, else our tune."""
-    own = _custom(name)
-    return own if own is not None else _default(name)
+def get(name: str, pick: int = 0) -> np.ndarray:
+    """Your own WAV if you uploaded one (variants rotate with `pick`, e.g. the day), else our tune.
+    An unknown or empty name gives silence."""
+    files = _files(name) if name and SAFE.match(name) else []
+    if files:
+        f = files[pick % len(files)]
+        x = _load(str(f), f.stat().st_mtime)
+        if x is not None:
+            return x
+    if name == "gong":
+        from .audio import station_gong
+        return from_pcm(station_gong())
+    if name in _DEFAULTS:
+        return _default(name)
+    return np.zeros(0, np.float32)
+
+
+def galm(x: np.ndarray, amount: float, secs: float = 1.6) -> np.ndarray:
+    """Hall reverb (station concourse): convolve with decaying, darkened noise."""
+    if amount <= 0 or not len(x):
+        return x
+    n = int(RATE * secs)
+    ir = _lowpass(_noise(secs, 21), 0.35) * np.exp(-np.arange(n) / RATE * 4.2)
+    ir[: int(RATE * 0.012)] = 0  # pre-delay
+    ir /= np.sqrt(np.sum(ir ** 2)) or 1
+    size = len(x) + n
+    nfft = 1 << (size - 1).bit_length()
+    wet = np.fft.irfft(np.fft.rfft(x, nfft) * np.fft.rfft(ir, nfft), nfft)[:size].astype(np.float32)
+    dry = np.concatenate([x, np.zeros(n, np.float32)])
+    wet *= (np.max(np.abs(dry)) / (np.max(np.abs(wet)) or 1))
+    out = dry * (1 - amount * 0.35) + wet * amount
+    end = len(out)
+    while end > len(x) and abs(out[end - 1]) < 1e-3:  # trim the silent tail
+        end -= 1
+    return out[:end + int(RATE * 0.05)]
 
 
 # ------------------------------------------------------------------ mixing
@@ -287,8 +350,21 @@ def chain(*parts: np.ndarray, gap: float = 0.12) -> np.ndarray:
     return np.concatenate(seq[:-1]) if seq else silence(0.1)
 
 
+def to_wav(x: np.ndarray) -> bytes:
+    import io
+    import wave
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(pcm(x))
+    return b.getvalue()
+
+
 def pcm(x: np.ndarray, max_secs: float = 55) -> bytes:
-    x = x[:int(RATE * max_secs)]
+    if len(x) > int(RATE * max_secs):  # cut, with a short fade instead of a click
+        x = fade(x[:int(RATE * max_secs)], out=0.8)
     peak = float(np.max(np.abs(x))) if len(x) else 0
     if peak > 0.99:
         x = x / peak * 0.99

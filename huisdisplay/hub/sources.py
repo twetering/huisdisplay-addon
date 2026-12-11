@@ -454,6 +454,16 @@ async def pokemon_of_the_day() -> dict | None:
 
 
 # ------------------------------------------------------------------ School holidays
+def _region() -> str:
+    from .moments import conf
+    return conf().get("region") or settings.school_region
+
+
+def _team() -> str:
+    from .moments import conf
+    return conf().get("team") or settings.football_team
+
+
 async def school_holidays() -> list[tuple[dt.date, dt.date, str]]:
     """(first day, last day, name) of the school holidays in your region (Rijksoverheid
     open data), this school year and the next."""
@@ -469,14 +479,14 @@ async def school_holidays() -> list[tuple[dt.date, dt.date, str]]:
             r.raise_for_status()
             for v in r.json()["content"][0]["vacations"]:
                 for reg in v["regions"]:
-                    if reg["region"].strip() in (settings.school_region, "heel Nederland"):
+                    if reg["region"].strip() in (_region(), "heel Nederland"):
                         s = dt.datetime.fromisoformat(reg["startdate"].replace("Z", "+00:00")).astimezone(TZ).date()
                         e = dt.datetime.fromisoformat(reg["enddate"].replace("Z", "+00:00")).astimezone(TZ).date()
                         out.append((s, e, v["type"].strip()))
         if not out:
             raise RuntimeError("geen schoolvakanties gevonden")
         return out
-    return await cached("schoolvakanties", 24 * 3600, f) or []
+    return await cached(f"schoolvakanties:{_region()}", 24 * 3600, f) or []
 
 
 def _easter(y: int) -> dt.date:
@@ -555,7 +565,8 @@ def _match(ev: dict, team: str) -> dict | None:
 
 async def football_today(live: bool = False) -> dict | None:
     """Today's match of your team (FOOTBALL_TEAM) in the Eredivisie, cup or Europe, or None."""
-    if not settings.football_team:
+    team = _team()
+    if not team:
         return None
 
     async def f():
@@ -570,10 +581,10 @@ async def football_today(live: bool = False) -> dict | None:
             if isinstance(evs, Exception):
                 continue
             for ev in evs:
-                if (m := _match(ev, settings.football_team)):
+                if (m := _match(ev, team)):
                     return m
         return {}
-    return await cached("football", 50 if live else 1800, f) or None
+    return await cached(f"football:{team}", 50 if live else 1800, f) or None
 
 
 # ------------------------------------------------------------------ keep everything warm
