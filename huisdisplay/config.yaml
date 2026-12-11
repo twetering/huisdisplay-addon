@@ -1,5 +1,5 @@
 name: Huisdisplay
-version: "0.9.1"
+version: "0.10.0"
 slug: huisdisplay
 description: Hub for the Huisdisplay e-paper screen (pages, rain, trains, calendar, voice with Claude)
 url: https://github.com/twetering/huisdisplay-addon
@@ -60,6 +60,14 @@ options:
   battery_interval: 30
   battery_train_interval: 5
   countdowns: "🎁 Pakjesavond|12-05|21, 🎄 Kerst|12-25|19"
+  moments: ""
+  kid_name: ""
+  school_region: midden
+  football_team: ""
+  voice_kids: cgSgspJ2msm6clMCkdW9
+  voice_studio: JBFqnCBsd6RMkjVDRZzb
+  voice_reporter: IKne3meq5aSn9XLyUdCD
+  voice_flits: TX3LPaxmHKxFdv7VOQHJ
 schema:
   anthropic_api_key: password?
   stt_provider: list(elevenlabs|openai)
@@ -99,3 +107,11 @@ schema:
   announce_trains: str?
   announce_lead: int(5,120)
   announce_interval: int(1,15)
+  moments: str?
+  kid_name: str?
+  school_region: list(noord|midden|zuid)
+  football_team: str?
+  voice_kids: str
+  voice_studio: str
+  voice_reporter: str
+  voice_flits: str

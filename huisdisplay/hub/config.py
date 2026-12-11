@@ -78,6 +78,14 @@ class Settings:
     air_humidity_sensor: str = field(default_factory=lambda: opt("AIR_HUMIDITY_SENSOR", "sensor.alpstuga_air_quality_moni_humidity_sensor"))
     air_quality_sensor: str = field(default_factory=lambda: opt("AIR_QUALITY_SENSOR", "sensor.luchtkwaliteit_woonkamer"))
     shopping_list: str = field(default_factory=lambda: opt("SHOPPING_LIST", "todo.shopping_list"))
+    moments: str = field(default_factory=lambda: opt("MOMENTS", ""))  # "school|08:15|schooldagen, bui, ..." (see moments.py)
+    kid_name: str = field(default_factory=lambda: opt("KID_NAME"))  # who the kids' moments talk to
+    school_region: str = field(default_factory=lambda: opt("SCHOOL_REGION", "midden"))  # noord / midden / zuid
+    football_team: str = field(default_factory=lambda: opt("FOOTBALL_TEAM"))  # e.g. "Ajax" (ESPN name)
+    voice_kids: str = field(default_factory=lambda: opt("VOICE_KIDS", "cgSgspJ2msm6clMCkdW9"))      # Jessica, playful
+    voice_studio: str = field(default_factory=lambda: opt("VOICE_STUDIO", "JBFqnCBsd6RMkjVDRZzb"))  # George, radio host
+    voice_reporter: str = field(default_factory=lambda: opt("VOICE_REPORTER", "IKne3meq5aSn9XLyUdCD"))  # Charlie
+    voice_flits: str = field(default_factory=lambda: opt("VOICE_FLITS", "TX3LPaxmHKxFdv7VOQHJ"))    # Liam, energetic
     tz: str = field(default_factory=lambda: opt("TZ", "Europe/Amsterdam"))
     hub_redirect: str = field(default_factory=lambda: opt("HUB_REDIRECT"))  # send displays to this hub (fw >= 0.1.4)
     port: int = field(default_factory=lambda: int(opt("PORT", "8787")))

@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse
 
-from . import audio, chime, dinner, pages, perf, power, sources, strava
+from . import audio, chime, dinner, moments, pages, perf, power, sounds, sources, strava
 from .card import paginate, render_card
 
 # Heavy imports happen here, before the server accepts requests: imported lazily they
@@ -206,7 +206,7 @@ async def _background():
     Every 5 minutes: warm the rain cache (it drives the page order) and the dinner suggestion."""
     tick = 0
     while True:
-        jobs = (_warm, _announcer, _publish_to_ha) + ((dinner.ensure,) if tick % 5 == 0 else ())
+        jobs = (_warm, _announcer, moments.tick, _publish_to_ha) + ((dinner.ensure,) if tick % 5 == 0 else ())
         for job in jobs:
             try:
                 r = job()
@@ -224,6 +224,12 @@ async def handle_message(msg) -> int:
     if isinstance(msg, str):
         msg = {"say": msg}
     targets = real_devices() or list(devices.values())
+    if msg.get("moment"):
+        pkg = await moments.play_now(str(msg["moment"]).lower())
+        if not pkg:
+            return 0
+        log.info("moment %s on request", pkg.name)
+        return len(targets)
     if msg.get("demo") == "omroep":
         pcm, card = await audio.demo_announcement()
         for d in targets:
@@ -291,8 +297,13 @@ async def api_jingle(req: Request):
     if not trusted(req):
         return forbidden()
     data = await req.body()
+    name = req.query_params.get("name", "")
+    if name and name not in sounds.NAMES:
+        return Response("Onbekend geluid", status_code=400)
+    target = (settings.data_dir / "sounds" / f"{name}.wav") if name else settings.data_dir / "jingle.wav"
+    target.parent.mkdir(parents=True, exist_ok=True)
     if not data:
-        (settings.data_dir / "jingle.wav").unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
         return {"ok": True, "jingle": "standaard"}
     if len(data) > 3_000_000 or data[:4] != b"RIFF":
         return Response("Alleen WAV-bestanden tot 3 MB", status_code=400)
@@ -301,7 +312,7 @@ async def api_jingle(req: Request):
     if not audio._load_wav(tmp):
         tmp.unlink()
         return Response("Dit WAV-bestand kan ik niet lezen (16-bit PCM nodig)", status_code=400)
-    tmp.replace(settings.data_dir / "jingle.wav")
+    tmp.replace(target)
     return {"ok": True, "jingle": "eigen"}
 
 
@@ -419,6 +430,10 @@ async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1)
     if nav:
         for _ in range(max(1, min(n, 12)) if nav in ("next", "prev") else 1):
             navigate(d, nav)  # several presses while the display was busy arrive as one request
+    if real:
+        for pkg in moments.take(d.id):
+            show_card(d, pkg.card)
+            d.pending_audio = (d.pending_audio or b"") + pkg.pcm
     c, n = await render_for(d, d.page)
     if nav == "ok" and d.page != "answer":
         n = 4  # OK = refresh: data comes in the background, look again shortly
@@ -650,6 +665,7 @@ figcaption{{font-size:12px;color:var(--muted);margin-top:4px}}.cols{{display:gri
 <div class=top><div><h1>Huisdisplay</h1><span class=muted>Hub {html.escape(firmware_version() and 'met firmware ' + firmware_version())} · modus {html.escape(pages.current_mode())} · Strava {strava_state}</span></div>
 <div class=muted>{strava_link}</div></div>
 {INTERCOM_HTML}
+{moments_html()}
 <div class=cols>
 <div><h2>Display</h2><div class=panel><table>{dev_rows}</table></div></div>
 <div><h2>Bronnen</h2><div class=panel><table>{src_rows or "<tr><td class=muted>Nog niets opgehaald.</td></tr>"}</table></div></div>
@@ -663,6 +679,35 @@ figcaption{{font-size:12px;color:var(--muted);margin-top:4px}}.cols{{display:gri
 
 
 INTERCOM_CHIPS = ("Het eten is klaar!", "Bedtijd, Thomas!", "Kom je even naar beneden?", "Tanden poetsen!")
+def moments_html() -> str:
+    """Panel: every audio moment with a play button, and the sounds you can replace."""
+    rows = "".join(
+        f"<tr><td>{m['emoji']} {html.escape(m['title'])}</td><td class=muted>{html.escape(m['when'])}</td>"
+        f"<td><button class=chip data-moment='{m['name']}'>▶︎ Speel af</button></td></tr>" for m in moments.describe())
+    custom = sounds.custom_names()
+    opts = "".join(f"<option value='{n}'>{n}: {html.escape(w)}{' (eigen)' if n in custom else ''}</option>"
+                   for n, w in sounds.NAMES.items())
+    return f"""<h2>Momenten</h2><div class=panel style='padding:14px'><table>{rows}</table>
+<p class=muted style='margin:10px 0 6px'>Aanzetten en tijden: optie <code>moments</code> in de add-on-configuratie.
+Een eigen geluid (16-bit WAV) vervangt het standaarddeuntje:</p>
+<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'><select id=snd_name>{opts}</select>
+<label class=chip style='cursor:pointer'>🎵 Kies WAV<input id=snd_file type=file accept='.wav,audio/wav' hidden></label>
+<button class=chip id=snd_reset>Standaard terug</button></div>
+<div id=mom_msg class=muted style='margin-top:8px;min-height:1.2em'></div></div>
+<script>
+const momMsg = t => document.getElementById('mom_msg').textContent = t;
+document.querySelectorAll('button[data-moment]').forEach(b => b.addEventListener('click', async () => {{
+  momMsg('Maken… (tekst en stem, een paar seconden)');
+  const r = await fetch('api/say', {{method:'POST', headers:{{'content-type':'application/json'}}, body: JSON.stringify({{moment: b.dataset.moment}})}});
+  const j = r.ok ? await r.json() : {{}};
+  momMsg(r.ok && j.devices ? 'Klaar. Op USB hoor je het binnen 10 seconden.' : 'Niets te melden (bijv. geen afval morgen of geen koersen).'); }}));
+const upSnd = async body => {{ const n = document.getElementById('snd_name').value;
+  const r = await fetch('api/jingle?name=' + n, {{method:'POST', body}}); momMsg(r.ok ? 'Opgeslagen: ' + n : await r.text()); }};
+document.getElementById('snd_file').addEventListener('change', e => e.target.files[0] && upSnd(e.target.files[0]));
+document.getElementById('snd_reset').addEventListener('click', () => upSnd(''));
+</script>"""
+
+
 INTERCOM_HTML = ("""<h2>Intercom</h2><div class=panel style='padding:14px'>
 <form id=say style='display:flex;gap:8px;flex-wrap:wrap'>
 <input id=say_text placeholder='Wat moet het display zeggen?' required style='flex:3 1 260px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit'>

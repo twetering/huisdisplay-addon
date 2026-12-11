@@ -453,6 +453,129 @@ async def pokemon_of_the_day() -> dict | None:
     return await cached("pokemon", 6 * 3600, f)
 
 
+# ------------------------------------------------------------------ School holidays
+async def school_holidays() -> list[tuple[dt.date, dt.date, str]]:
+    """(first day, last day, name) of the school holidays in your region (Rijksoverheid
+    open data), this school year and the next."""
+    async def f():
+        today = real_now().date()
+        y = today.year if today.month >= 8 else today.year - 1
+        out = []
+        for sy in (f"{y}-{y + 1}", f"{y + 1}-{y + 2}"):
+            r = await _client.get(f"https://opendata.rijksoverheid.nl/v1/infotypes/schoolholidays/schoolyear/{sy}",
+                                  params={"output": "json"})
+            if r.status_code == 404:
+                continue
+            r.raise_for_status()
+            for v in r.json()["content"][0]["vacations"]:
+                for reg in v["regions"]:
+                    if reg["region"].strip() in (settings.school_region, "heel Nederland"):
+                        s = dt.datetime.fromisoformat(reg["startdate"].replace("Z", "+00:00")).astimezone(TZ).date()
+                        e = dt.datetime.fromisoformat(reg["enddate"].replace("Z", "+00:00")).astimezone(TZ).date()
+                        out.append((s, e, v["type"].strip()))
+        if not out:
+            raise RuntimeError("geen schoolvakanties gevonden")
+        return out
+    return await cached("schoolvakanties", 24 * 3600, f) or []
+
+
+def _easter(y: int) -> dt.date:
+    a, b, c = y % 19, y // 100, y % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return dt.date(y, month, day + 1)
+
+
+def public_holiday(d: dt.date) -> str | None:
+    """Dutch public holidays on which schools are closed."""
+    e = _easter(d.year)
+    koningsdag = dt.date(d.year, 4, 27)
+    if koningsdag.weekday() == 6:
+        koningsdag -= dt.timedelta(days=1)
+    days = {dt.date(d.year, 1, 1): "Nieuwjaarsdag", e - dt.timedelta(days=2): "Goede Vrijdag",
+            e + dt.timedelta(days=1): "Tweede Paasdag", koningsdag: "Koningsdag",
+            e + dt.timedelta(days=39): "Hemelvaartsdag", e + dt.timedelta(days=50): "Tweede Pinksterdag",
+            dt.date(d.year, 12, 25): "Kerstmis", dt.date(d.year, 12, 26): "Tweede Kerstdag"}
+    if d.year % 5 == 0:
+        days[dt.date(d.year, 5, 5)] = "Bevrijdingsdag"
+    return days.get(d)
+
+
+async def school_day(d: dt.date) -> tuple[bool, str]:
+    """(is there school?, why not). Weekends, public holidays, school holidays, and
+    all-day agenda items with 'studiedag' or 'vrij' in the title count as no school."""
+    if d.weekday() >= 5:
+        return False, "weekend"
+    if (h := public_holiday(d)):
+        return False, h
+    for s, e, name in await school_holidays():
+        if s <= d <= e:
+            return False, name
+    for ev in await calendar(CAL_DAYS):
+        if ev["allday"] and ev["start"].date() <= d < max(ev["end"].date(), ev["start"].date() + dt.timedelta(days=1)):
+            t = ev["title"].lower()
+            if "studiedag" in t or "schoolvrij" in t or t.startswith("vrij"):
+                return False, ev["title"]
+    return True, ""
+
+
+# ------------------------------------------------------------------ Football (ESPN's public scoreboard)
+FOOTBALL_LEAGUES = ("ned.1", "ned.cup", "uefa.champions", "uefa.europa", "uefa.europa.conf")
+
+
+def _match(ev: dict, team: str) -> dict | None:
+    c = ev["competitions"][0]
+    teams = {x["homeAway"]: x for x in c["competitors"]}
+    ours = next((x for x in c["competitors"] if team.lower() in x["team"]["displayName"].lower()), None)
+    if not ours or len(teams) != 2:
+        return None
+    other = next(x for x in c["competitors"] if x is not ours)
+    goals = []
+    for k in c.get("details", []):
+        if k.get("scoringPlay"):
+            who = (k.get("athletesInvolved") or [{}])[0].get("displayName", "")
+            goals.append({"minute": (k.get("clock") or {}).get("displayValue", ""), "player": who,
+                          "ours": k.get("team", {}).get("id") == ours["team"]["id"],
+                          "penalty": k.get("penaltyKick", False), "own_goal": k.get("ownGoal", False)})
+    st = c["status"]["type"]
+    return {"id": ev["id"], "start": dt.datetime.fromisoformat(ev["date"].replace("Z", "+00:00")).astimezone(TZ),
+            "home": teams["home"]["team"]["shortDisplayName"], "away": teams["away"]["team"]["shortDisplayName"],
+            "home_score": int(teams["home"].get("score") or 0), "away_score": int(teams["away"].get("score") or 0),
+            "we_home": ours is teams["home"], "us": ours["team"]["shortDisplayName"],
+            "them": other["team"]["shortDisplayName"],
+            "venue": (c.get("venue") or {}).get("address", {}).get("city", ""),
+            "state": st.get("state", ""),  # pre / in / post
+            "clock": c["status"].get("displayClock", ""), "goals": goals}
+
+
+async def football_today(live: bool = False) -> dict | None:
+    """Today's match of your team (FOOTBALL_TEAM) in the Eredivisie, cup or Europe, or None."""
+    if not settings.football_team:
+        return None
+
+    async def f():
+        day = real_now().strftime("%Y%m%d")
+
+        async def one(lg):
+            r = await _client.get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{lg}/scoreboard",
+                                  params={"dates": day})
+            r.raise_for_status()
+            return r.json().get("events", [])
+        for evs in await asyncio.gather(*(one(lg) for lg in FOOTBALL_LEAGUES), return_exceptions=True):
+            if isinstance(evs, Exception):
+                continue
+            for ev in evs:
+                if (m := _match(ev, settings.football_team)):
+                    return m
+        return {}
+    return await cached("football", 50 if live else 1800, f) or None
+
+
 # ------------------------------------------------------------------ keep everything warm
 async def warm(mode: str) -> None:
     """Called every minute in the background. Each call only fetches when its cache is

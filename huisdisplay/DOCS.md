@@ -30,6 +30,11 @@ Leave a setting empty to switch that part off.
 | `battery_train_interval` | Minutes between wakes around your trains (`announce_trains`) on weekdays (default 5) |
 | `stocks` | `Name|Yahoo-symbol`, comma separated, max 8 shown: the Beurs page (e.g. `Tesla|TSLA, ASML|ASML.AS, All-World|VWRL.AS`). Prices ~15 min delayed |
 | `countdowns` | `emoji Name|MM-DD|days`, comma separated: e.g. `🎁 Pakjesavond|12-05|21` |
+| `moments` | Audio moments, comma separated: `name|HH:MM|days` for timed ones, just the name for `bui` and `voetbal`. See **Audio moments** below |
+| `kid_name` | Who the kids' moments talk to (default: the youngest in `birthdays`) |
+| `school_region` | `noord`, `midden` or `zuid`: school holidays for `schooldagen` |
+| `football_team` | Team for the `voetbal` moment, as ESPN names it (e.g. `Ajax`, `PSV`, `Feyenoord`) |
+| `voice_kids`, `voice_studio`, `voice_reporter`, `voice_flits` | ElevenLabs voice ids for the moments (kids' moments; morning and studio; reporter on location; the stock flash) |
 
 The rain radar uses the home location from Home Assistant.
 
@@ -54,3 +59,38 @@ data:
 
 `input` can also carry `card` (a card like the assistant makes) or `page`. On USB the display
 checks every 10 seconds; on battery the message waits until it wakes.
+
+## Audio moments
+
+Short radio items with a tune of their own. Each tune stays the same, so everyone learns what it
+means; the words change with the day's data.
+
+| moment | suggested | what you hear |
+|---|---|---|
+| `ochtend` | `08:00|werkdagen` | morning tune, then a bulletin written by Claude: weather (which coat), agenda, waste, countdowns |
+| `school` | `08:15|schooldagen` | power-up tune, "shoes on, coat on", the right coat for the weather, gym bag if it's in the agenda |
+| `filmpje` | `16:30` | "TV on" fanfare: one hour of screen time starts |
+| `schermtijd` | `17:30` | power-down: screen off, something to do instead (outside if it's dry and light), tonight's dinner |
+| `bedtijd` | `19:15` | music box under the voice: pyjamas and teeth, what tomorrow is, nights left until the next countdown |
+| `afval` | `19:30` | evening before collection only: a Langs de lijn-style report from the pavement |
+| `beursflits` | `17:45|werkdagen` | your `stocks` as a cycling flash: who attacks, who gets dropped |
+| `bui` | event | station-style announcement 4-40 min before a shower (once per shower, not during quiet hours) |
+| `voetbal` | event | goal and full-time flashes for `football_team` (not during quiet hours) |
+| `eten` | on request | "dinner is served" in the announcer's voice |
+
+Days: `dagelijks` (default), `werkdagen`, `weekend`, `schooldagen` (no weekends, public holidays, school
+holidays in `school_region`, or all-day agenda items with "studiedag" or "vrij"), or day names like `ma wo vr`.
+
+Play any moment from the panel (**Momenten**), or from Home Assistant:
+
+```yaml
+action: hassio.addon_stdin
+data:
+  addon: 0cda7abf_huisdisplay
+  input:
+    moment: eten
+```
+
+Replace a tune with your own 16-bit WAV in the panel, or put it at `/share/huisdisplay/sounds/<name>.wav`
+(names: `ochtend`, `ster`, `tv`, `uit`, `speeldoos`, `regen`, `sport`, `goal`, `fluit`, `publiek`, `flits`, `motor`).
+

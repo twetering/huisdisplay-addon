@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.0
+- Audio moments: small radio items with a fixed tune of their own, at set times or when something happens.
+  Turn them on with the new option `moments`, e.g.
+  `ochtend|08:00|werkdagen, school|08:15|schooldagen, filmpje|16:30, schermtijd|17:30, bedtijd|19:15, afval|19:30, beursflits|17:45|werkdagen, bui, voetbal`.
+  - ochtend: morning bulletin (weather, agenda, waste, countdowns), written fresh by Claude every day.
+  - school / filmpje / schermtijd / bedtijd: for the kids, a fixed core sentence with today's data around it
+    (which coat, gym bag, countdowns, dinner) and alternative phrasings per day.
+  - afval: the evening before collection, a Langs de lijn-style dialogue from the pavement.
+  - beursflits: your stocks as a cycling flash (who attacks, who gets dropped).
+  - bui: station-style announcement a few minutes before a shower.
+  - voetbal: goal and full-time flashes for `football_team` (Eredivisie, cup, Europe).
+  - eten: "dinner is served" in the announcer's voice, on request only (panel, or `{"moment": "eten"}`).
+- `schooldagen` skips weekends, public holidays, school holidays in `school_region` (Rijksoverheid
+  open data) and all-day agenda items with "studiedag" or "vrij".
+- Every tune can be replaced by your own WAV (panel → Momenten, or /share/huisdisplay/sounds/<name>.wav).
+- New voice options `voice_kids`, `voice_studio`, `voice_reporter`, `voice_flits`; `kid_name`.
+- Battery displays wake for each timed moment, and every 5 min while your team plays.
+
 ## 0.9.1 (firmware 0.1.8)
 - Fix: the display still stayed awake on battery after 0.9.0. Its "charge complete" pin also reads
   active without a charger, so it kept claiming USB. That pin now only counts at a full cell (>= 4.1 V),

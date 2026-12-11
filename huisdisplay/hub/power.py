@@ -7,6 +7,8 @@ refresh. So a battery display only wakes when there is something worth showing:
   trains    weekdays, from 30 min before the first of your trains (announce_trains)
             until just after the last: every `battery_train_interval` min (default 5)
   rain      rain expected within 2 hours: every 15 min
+  football  your team is playing: every 5 min (goal flashes)
+  moments   timed audio moments (moments.py): wakes just after each one
   otherwise every `battery_interval` min (default 30), on the clock (:00, :30)
 
 A button press always wakes the display immediately; the schedule only covers the
@@ -52,7 +54,16 @@ def train_window(d: dt.date, tz) -> tuple[dt.datetime, dt.datetime] | None:
 
 def battery_wait(t: dt.datetime, raining: bool = False) -> int:
     """Seconds until the next timed wake for a display on battery."""
+    from . import moments
     win = train_window(t.date(), t.tzinfo)
+    due = moments.next_due(t)
+    secs = _wait(t, raining, win, moments.live_match())
+    if due and due + dt.timedelta(seconds=5) < t + dt.timedelta(seconds=secs):
+        secs = max(60, int((due - t).total_seconds()) + 5)  # be awake for the moment
+    return secs
+
+
+def _wait(t: dt.datetime, raining: bool, win, football: bool) -> int:
     if win and win[0] <= t < win[1]:
         step = max(2, settings.battery_train_interval) * 60
     elif t.hour >= 22 or t.time() < _morning_wake(t.date()):  # night
@@ -63,7 +74,7 @@ def battery_wait(t: dt.datetime, raining: bool = False) -> int:
             target = nwin[0]
         return max(60, int((target - t).total_seconds()))
     else:
-        step = 900 if raining else max(10, settings.battery_interval) * 60
+        step = 300 if football else 900 if raining else max(10, settings.battery_interval) * 60
     # next multiple of `step` on the clock (+5 s so the hub already has fresh data)
     since_midnight = t.hour * 3600 + t.minute * 60 + t.second
     secs = step - since_midnight % step + 5
