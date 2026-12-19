@@ -71,6 +71,7 @@ Per moment you choose on/off, time, days, voice, tune(s), volume and hall reverb
 |---|---|
 | `ochtend` | morning tune, then a bulletin written by Claude: weather, the main agenda item, waste, countdowns |
 | `school`, `filmpje`, `schermtijd`, `bedtijd` | a tune and one short line in the announcer's voice ("Thoooomas... filmpjestijd!") |
+| `papa` | on collection days at 08:05: "Papa! GFT moet aan de straat!" with the right kind of waste |
 | `beursflits` | your `stocks` as a cycling flash, over a motorbike |
 | `eten` | "dinner is served" in the announcer's voice (on request, or at a time) |
 | `bui` | announcement 4-40 min before a shower, at most once a day, not during quiet hours |

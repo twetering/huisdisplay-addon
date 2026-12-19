@@ -25,7 +25,7 @@ RATE = 16000
 
 NAMES = {  # built-in slots -> what they are for (shown in the settings screen)
     "ochtend": "ochtendbericht", "ster": "naar school", "tv": "filmpjestijd", "uit": "schermtijd voorbij",
-    "speeldoos": "bedtijd (onder de stem)", "gong": "omroep-gong (eten)", "regen": "bui op komst",
+    "speeldoos": "bedtijd (onder de stem)", "piep": "afval aan de straat", "gong": "omroep-gong (eten)", "regen": "bui op komst",
     "sport": "Langs de lijn-tune", "goal": "doelpunt", "fluitconcert": "tegendoelpunt", "fluit": "eindsignaal",
     "publiek": "publiek (onder de verslaggever)", "flits": "flits-tune (beurs)",
     "motor": "motor/heli (onder de flits)", "flits_uit": "flits-afsluiter",
@@ -255,13 +255,21 @@ def _fluitconcert() -> np.ndarray:
     return _mix(w * np.sin(np.linspace(0, math.pi, len(t))), _publiek(secs))
 
 
+def _piep() -> np.ndarray:
+    """A bin lorry reversing: three beeps, then a hydraulic hiss."""
+    beep = _note(83, 0.32, "square", 0.22, duty=0.5, attack=0.005)
+    gap = np.zeros(int(RATE * 0.22))
+    hiss = _lowpass(_noise(0.7, 17), 0.5) * np.linspace(0.25, 0, int(RATE * 0.7))
+    return np.concatenate([beep, gap, beep, gap, beep, np.zeros(int(RATE * 0.12)), hiss])
+
+
 def _flits_uit() -> np.ndarray:
     return _seq([(81, 0.5), (77, 0.5), (74, 2)], 0.12, kind="square", amp=0.15, duty=0.3, decay=2.5)
 
 
 _DEFAULTS = {"ochtend": _ochtend, "ster": _ster, "tv": _tv, "uit": _uit, "speeldoos": _speeldoos,
              "regen": _regen, "sport": _sport, "goal": _goal, "fluit": _fluit, "publiek": _publiek,
-             "flits": _flits, "motor": _motor, "fluitconcert": _fluitconcert, "flits_uit": _flits_uit}
+             "flits": _flits, "motor": _motor, "fluitconcert": _fluitconcert, "flits_uit": _flits_uit, "piep": _piep}
 
 
 @lru_cache(maxsize=32)

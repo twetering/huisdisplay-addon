@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+- New moment `papa`: at 08:05 on collection days, "Papa! GFT moet aan de straat!" in the announcer's
+  voice, with the right kind (GFT, papier, restafval, PMD; two on one day: "GFT en papier moeten ...").
+  Silent on other days. Which kinds count, the text and the time are set in the settings screen.
+  New tune `piep`: a bin lorry reversing.
+
 ## 0.11.0
 - Settings screen for the moments (panel → **Momenten instellen**): per moment on/off, time, days, voice,
   tune(s), volume, hall reverb, and the text or the instruction to Claude. **Luister hier** plays a moment

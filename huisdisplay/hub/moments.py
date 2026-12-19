@@ -95,6 +95,13 @@ SPEC: dict[str, dict] = {
                                 "Instappen graag, en handen wassen niet vergeten.",
                                 "{tijd}, {gerecht} = ', met vandaag pasta pesto,' (als het avondeten bekend is), {naam}.")},
              "tunes": {"tune": ("Tune", "gong")}, "volume": 0.9, "galm": 0.25},
+    "papa": {"title": "Afval aan de straat", "emoji": "🗑️", "time": "08:05", "days": "dagelijks", "voice": "omroeper",
+             "texts": {"text": ("Tekst", "Papa! {afval} {moet} aan de straat!",
+                                "{afval} = GFT / papier / restafval / PMD (twee soorten op één dag: 'GFT en papier'), "
+                                "{moet} = moet / moeten. Speelt alleen op ophaaldagen."),
+                       "soorten": ("Welke soorten", "GFT, papier, restafval, PMD",
+                                   "Komma-gescheiden. Mogelijk: GFT, papier, restafval, PMD, snoeiafval, kerstbomen.")},
+             "tunes": {"tune": ("Tune", "piep")}, "volume": 0.9, "galm": 0.2},
     "bui": {"title": "Bui op komst", "emoji": "🌧️", "time": "", "days": "", "voice": "omroeper", "event": True,
             "texts": {"text": ("Tekst", "Attentie. Er nadert een bui. Verwachte aankomst: {start}. "
                                "Vertrek naar verwachting rond {eind}.",
@@ -427,6 +434,27 @@ async def b_bui(x: dict, m: dict):
         "blocks": [{"type": "text", "text": text}], "keep_seconds": 900}
 
 
+WASTE_SPOKEN = {"gft": "GFT", "pmd": "PMD"}  # the rest is said in lower case: papier, restafval
+
+
+async def b_papa(x: dict, m: dict, demo: bool = False):
+    """On collection days: which bin goes out, only for the kinds you picked."""
+    wanted = {w.strip().lower() for w in m["texts"].get("soorten", "").split(",") if w.strip()}
+    kinds = [w for w in x["waste_today"] if w.lower() in wanted]
+    if not kinds and demo:
+        kinds = ["gft"] if "gft" in wanted or not wanted else [sorted(wanted)[0]]
+    if not kinds:
+        return None
+    said = [WASTE_SPOKEN.get(k.lower(), k.lower()) for k in kinds]
+    afval = said[0] if len(said) == 1 else ", ".join(said[:-1]) + " en " + said[-1]
+    text = fill(pick_line(m["texts"]["text"], _seed(x, "papa")),
+                {**x, "afval": afval, "moet": "moet" if len(said) == 1 else "moeten"})
+    text = text[:1].upper() + text[1:]
+    voice = snd.galm(await speak(text, m, cache=True), m["galm"])
+    return snd.chain(snd.get(m["tunes"]["tune"], _day(x)), voice, gap=0.08), {
+        "kicker": "Afval", "title": text, "sticker": "🗑️", "blocks": [], "keep_seconds": 1800}
+
+
 def _num(n: int) -> str:
     from .nlnum import words
     return "één" if n == 1 else words(n)
@@ -479,6 +507,8 @@ async def build(name: str, c: dict | None = None, at: dt.datetime | None = None,
         res = await b_line(name, x, m)
     elif name == "bedtijd":
         res = await b_bedtijd(x, m)
+    elif name == "papa":
+        res = await b_papa(x, m, demo)
     elif name == "ochtend":
         res = await b_ochtend(x, m)
     elif name == "beursflits":
@@ -684,6 +714,7 @@ def describe() -> list[dict]:
     for name, sp in SPEC.items():
         m = c["moments"][name]
         when = ("bij een bui (max. 1× per dag)" if name == "bui" else "bij doelpunten" if name == "voetbal"
+                else f"{m['time']} op ophaaldagen" if name == "papa" and m["time"]
                 else "op verzoek" if not m["time"] else f"{m['time']} {m['days']}")
         out.append({"name": name, "title": sp["title"], "emoji": sp["emoji"],
                     "on": bool(m["on"]) and not c["paused"], "when": when if m["on"] else "uit"})
