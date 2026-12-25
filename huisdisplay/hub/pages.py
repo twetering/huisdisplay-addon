@@ -6,7 +6,7 @@ import asyncio
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import dinner, fun, modes, strava
+from . import dinner, fun, kerst, modes, strava
 from . import sources as src
 from .render import (BLACK, WHITE, Canvas, battery_icon, bin_icon, font, mic_icon,
                      train_icon, weather_icon)
@@ -22,7 +22,7 @@ COND_NL = {
 }
 
 ROTATION = ["home", "weer", "trein", "agenda", "huis", "afval"]  # every rotating page (order varies, see rotation())
-TITLES = {"beurs": "Beurs", "schaak": "Schaak", "kunst": "Kunst", "pokemon": "Pokémon", "sport": "Sport", "home": "Nu", "weer": "Weer", "trein": "Trein", "agenda": "Agenda", "huis": "Huis",
+TITLES = {"kerst": "Kerst", "beurs": "Beurs", "schaak": "Schaak", "kunst": "Kunst", "pokemon": "Pokémon", "sport": "Sport", "home": "Nu", "weer": "Weer", "trein": "Trein", "agenda": "Agenda", "huis": "Huis",
           "afval": "Afval", "answer": "Antwoord", "recept": "Recept"}
 
 
@@ -82,6 +82,8 @@ def rotation() -> list[str]:
     order = modes.rotation(current_mode(), src.now(), raining_soon())
     if src.stock_list():
         order.insert(order.index("agenda") + 1, "beurs")
+    if kerst.active():
+        order.insert(1, "kerst")
     if strava.connected():
         order.insert(order.index("trein") if order[-1] == "trein" else len(order), "sport")
     return order
@@ -999,5 +1001,5 @@ async def page_message(ctx: Ctx, title: str, body: str):
 PAGES = {
     "home": page_home, "weer": page_weer, "trein": page_trein, "agenda": page_agenda,
     "huis": page_huis, "afval": page_afval, "sport": page_sport, "kunst": page_kunst,
-    "pokemon": page_pokemon, "schaak": page_schaak, "beurs": page_beurs, "listening": page_listening, "thinking": page_thinking,
+    "pokemon": page_pokemon, "schaak": page_schaak, "beurs": page_beurs, "kerst": kerst.page_kerst, "listening": page_listening, "thinking": page_thinking,
 }

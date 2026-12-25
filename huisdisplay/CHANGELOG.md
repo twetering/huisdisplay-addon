@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+- Christmas morning (25 December 2026, 10:00): two wrapped presents appear with sleigh bells and Santa.
+  Any button opens them: first the lids fly off, then the gift. OK plays it again, the other
+  buttons page on; until midnight the page "Kerst" stays in the rotation.
+  Own sounds: `kerst_aankomst`, `kerst_openen`, `kerst_cadeau` (without them, synth bells play).
+
 ## 0.11.1
 - New moment `papa`: at 08:05 on collection days, "Papa! GFT moet aan de straat!" in the announcer's
   voice, with the right kind (GFT, papier, restafval, PMD; two on one day: "GFT en papier moeten ...").

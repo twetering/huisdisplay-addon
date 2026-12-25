@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import HTMLResponse
 
-from . import audio, chime, dinner, moments, pages, perf, power, sounds, sources, strava
+from . import audio, chime, dinner, kerst, moments, pages, perf, power, sounds, sources, strava
 from .card import paginate, render_card
 
 # Heavy imports happen here, before the server accepts requests: imported lazily they
@@ -525,6 +525,27 @@ async def api_perf(req: Request):
     return snap
 
 
+async def kerst_frame(d: Device, nav: str, inm: str | None) -> Response | None:
+    """The Christmas presents take over: every button opens them. None = back to normal handling."""
+    stay, slot = kerst.step(nav, not d.usb, inm)
+    if not stay or not (slot or kerst.sticky()):
+        return None
+    c, _ = await render_for(d, "kerst")
+    stage = kerst.state()["stage"]
+    wait = kerst.OPEN_S if stage == "opening" else 10 if d.usb else power.battery_wait(sources.now())
+    extra = {"X-Refresh": "full"}
+    sound = await asyncio.to_thread(kerst.audio, slot) if slot else b""
+    if sound:
+        extra["X-Audio-Bytes"] = str(len(sound))
+    if d.force_battery:
+        extra["X-Power-Mode"] = "battery"
+    resp = frame_response(c, wait, d, "kerst", None if (nav or slot) else inm, extra=sound, extra_headers=extra)
+    kerst.sent(resp.headers["ETag"], wait)
+    if slot:
+        log.info("kerst: %s (nav=%s)", stage, nav or "-")
+    return resp
+
+
 @app.get("/api/frame")
 async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1):
     d = device_from(req)
@@ -536,6 +557,11 @@ async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1)
     if d.page == "answer" and d.card and time.time() > d.card_until:
         d.page, d.card = "home", None
     real = d.id not in ("preview", "test")
+    if real and (kerst.starts() or kerst.unopened() or (kerst.active() and page == "kerst" and d.page != "answer")):
+        d.page, d.card = "kerst", None  # presents at 10:00 (also right after a hub restart)
+    if real and d.page == "kerst" and (kerst.active() or kerst.starts()):
+        if (resp := await kerst_frame(d, nav, req.headers.get("If-None-Match"))):
+            return resp
     if nav:
         d.last_nav = time.time()
     elif not d.usb and d.page not in ("answer", "home") and time.time() - d.last_nav > power.HOME_AFTER_S:
@@ -572,6 +598,8 @@ async def api_frame(req: Request, page: str = "home", nav: str = "", n: int = 1)
 async def api_voice(req: Request):
     d = device_from(req)
     pcm = await req.body()
+    if d.page == "kerst" and kerst.unopened():
+        return await kerst_frame(d, "ok", None)  # OK held a bit too long: that also opens the presents
     # Anyone on the wifi can reach this endpoint: cap the cost of a runaway client.
     now = time.time()
     while _voice_times and now - _voice_times[0] > 600:
